@@ -96,6 +96,10 @@ export async function recommendDocumentType(id: string) {
   return response.data.data
 }
 
+export async function imitateOutline(id: string, payload: { sampleTitle?: string; sampleText: string }) {
+  const response = await http.post<ApiEnvelope<unknown>>(`/writing-tasks/${id}/outlines/imitate`, payload)
+  return response.data.data
+}
 export async function generateOutline(id: string) {
   const response = await http.post<ApiEnvelope<unknown>>(`/writing-tasks/${id}/outlines`)
   return response.data.data
@@ -273,7 +277,7 @@ export interface AssistPreview { operation:string;scope:string;proposals:AssistP
 export interface FormatChange { paragraphId:string;order:number;original:string;proposed:string;reason:string }
 export const requestSummary = (taskId:string) => data(http.post<ApiEnvelope<DocumentSummary>>(`/writing-tasks/${taskId}/generate/summary`,{},{timeout:120000}))
 export const insertSummary = (taskId:string,text:string) => data(http.post<ApiEnvelope<WritingDocument>>(`/writing-tasks/${taskId}/generate/summary/insert`,{text}))
-export const requestAssistPreview = (taskId:string,payload:{operation:'润色'|'扩写';scope:'本节'|'全文';outlineNodeId?:string}) => data(http.post<ApiEnvelope<AssistPreview>>(`/writing-tasks/${taskId}/generate/assist-preview`,payload,{timeout:180000}))
+export const requestAssistPreview = (taskId:string,payload:{operation:'润色'|'扩写'|'风格';scope:'本节'|'全文';outlineNodeId?:string;style?:string}) => data(http.post<ApiEnvelope<AssistPreview>>(`/writing-tasks/${taskId}/generate/assist-preview`,payload,{timeout:180000}))
 export const applyAssist = (taskId:string,items:{paragraphId:string;text:string}[]) => data(http.post<ApiEnvelope<WritingDocument>>(`/writing-tasks/${taskId}/generate/assist-apply`,{items}))
 export const requestFormatPreview = (taskId:string) => data(http.post<ApiEnvelope<{changes:FormatChange[]}>>(`/writing-tasks/${taskId}/generate/format-preview`))
 export const applyFormat = (taskId:string) => data(http.post<ApiEnvelope<WritingDocument>>(`/writing-tasks/${taskId}/generate/format-apply`))

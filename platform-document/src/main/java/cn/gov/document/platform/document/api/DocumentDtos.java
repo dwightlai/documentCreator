@@ -209,9 +209,14 @@ public final class DocumentDtos {
     public record SummaryInsertRequest(@NotBlank @Size(max = 4000) String text) {}
 
     public record AssistPreviewRequest(
-            @NotBlank @Pattern(regexp = "润色|扩写") String operation,
+            @NotBlank @Pattern(regexp = "润色|扩写|风格") String operation,
             @NotBlank @Pattern(regexp = "本节|全文") String scope,
-            String outlineNodeId) {}
+            String outlineNodeId,
+            @Pattern(regexp = "正式公文|简洁精炼|汇报口吻|讲话口吻|简报信息") String style) {
+        public AssistPreviewRequest(String operation, String scope, String outlineNodeId) {
+            this(operation, scope, outlineNodeId, null);
+        }
+    }
 
     public record AssistProposal(String paragraphId, int order, String original, String proposed) {}
 

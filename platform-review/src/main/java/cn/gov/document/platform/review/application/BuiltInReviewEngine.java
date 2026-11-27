@@ -24,6 +24,12 @@ public class BuiltInReviewEngine {
             new cn.gov.document.platform.review.application.deep.ContentSafetyInspector();
 
     private final L3StructureInspector l3Structure = new L3StructureInspector();
+    private final cn.gov.document.platform.review.application.deep.ConsistencyInspector consistencyInspector =
+            new cn.gov.document.platform.review.application.deep.ConsistencyInspector();
+    private final cn.gov.document.platform.review.application.deep.DuplicateInspector duplicateInspector =
+            new cn.gov.document.platform.review.application.deep.DuplicateInspector();
+    private final cn.gov.document.platform.review.application.deep.ClassificationHintInspector classificationInspector =
+            new cn.gov.document.platform.review.application.deep.ClassificationHintInspector();
 
     public BuiltInReviewEngine(
             EffectiveReviewRuleProvider effectiveRuleProvider, OfflineEvidenceService offlineEvidenceService) {
@@ -167,8 +173,15 @@ public class BuiltInReviewEngine {
         if (enabledLevels.contains("L5")) addDeep(result, factInspector.inspect(paragraphs), riskThreshold);
         if (enabledLevels.contains("L5") || enabledLevels.contains("L7"))
             addDeep(result, offlineEvidenceService.inspect(paragraphs, enabledLevels), riskThreshold);
-        if (enabledLevels.contains("L6")) addDeep(result, logicInspector.inspect(paragraphs), riskThreshold);
-        if (enabledLevels.contains("L7")) addDeep(result, safetyInspector.inspect(paragraphs), riskThreshold);
+        if (enabledLevels.contains("L5")) addDeep(result, consistencyInspector.inspect(paragraphs), riskThreshold);
+        if (enabledLevels.contains("L6")) {
+            addDeep(result, logicInspector.inspect(paragraphs), riskThreshold);
+            addDeep(result, duplicateInspector.inspect(paragraphs), riskThreshold);
+        }
+        if (enabledLevels.contains("L7")) {
+            addDeep(result, safetyInspector.inspect(paragraphs), riskThreshold);
+            addDeep(result, classificationInspector.inspect(paragraphs), riskThreshold);
+        }
         return result.stream()
                 .sorted(Comparator.comparingInt(Candidate::paragraphNumber).thenComparingInt(Candidate::start))
                 .toList();

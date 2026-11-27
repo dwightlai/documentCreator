@@ -4,7 +4,9 @@ import { ElMessage } from 'element-plus'
 import { applyAssist, applyFormat, insertSummary, requestAssistPreview, requestFormatPreview, requestSummary, type AssistProposal, type DocumentSummary, type FormatChange, type WritingDocument } from '@/api/writing'
 
 const open = defineModel<boolean>({ required: true })
-const props = defineProps<{ taskId: string; mode: 'summary' | 'polish' | 'expand' | 'format'; outlineNodeId?: string; outlineConfirmed: boolean }>()
+const props = defineProps<{ taskId: string; mode: 'summary' | 'polish' | 'expand' | 'format' | 'style'; outlineNodeId?: string; outlineConfirmed: boolean }>()
+const STYLES = ['正式公文', '简洁精炼', '汇报口吻', '讲话口吻', '简报信息']
+const style = ref('正式公文')
 const emit = defineEmits<{ applied: [document: WritingDocument] }>()
 const busy = ref(false)
 const scope = ref<'本节' | '全文'>('本节')
@@ -39,7 +41,8 @@ async function load() {
 async function loadProposals() {
   if (scope.value === '本节' && !props.outlineNodeId) { ElMessage.warning('请先选择章节'); return }
   if (props.mode === 'expand' && scope.value === '全文' && !props.outlineConfirmed) { ElMessage.warning('全文扩写需要已确认提纲'); return }
-  const result = await requestAssistPreview(props.taskId, { operation: props.mode === 'polish' ? '润色' : '扩写', scope: scope.value, outlineNodeId: scope.value === '本节' ? props.outlineNodeId : undefined })
+  const operation = props.mode === 'polish' ? '润色' : props.mode === 'style' ? '风格' : '扩写'
+  const result = await requestAssistPreview(props.taskId, { operation, scope: scope.value, outlineNodeId: scope.value === '本节' ? props.outlineNodeId : undefined, style: props.mode === 'style' ? style.value : undefined })
   proposals.value = result.proposals
   picked.value = result.proposals.map(item => item.paragraphId)
   truncated.value = result.truncated
@@ -74,11 +77,15 @@ async function confirmFormat() {
   } catch (error) { fail(error) }
   finally { busy.value = false }
 }
-watch(open, value => { if (value) load() })
+watch(open, value => {
+  if (!value) return
+  if (props.mode === 'style') { scope.value = '全文'; proposals.value = []; truncated.value = false; return }
+  load()
+})
 </script>
 
 <template>
-  <el-dialog :model-value="open" :title="mode === 'summary' ? '提取摘要' : mode === 'polish' ? '润色' : mode === 'expand' ? '扩写' : '格式整理'" width="720px" @close="open = false">
+  <el-dialog :model-value="open" :title="mode === 'summary' ? '提取摘要' : mode === 'polish' ? '润色' : mode === 'expand' ? '扩写' : mode === 'style' ? '调整风格' : '格式整理'" width="720px" @close="open = false">
     <div v-loading="busy">
       <template v-if="mode === 'summary'">
         <p v-if="summary">{{ summary.brief }}</p>
@@ -92,6 +99,20 @@ watch(open, value => { if (value) load() })
           <p>{{ item.original }}</p>
           <p>{{ item.proposed }}</p>
         </article>
+      </template>
+      <template v-else-if="mode === 'style'">
+        <div class="style-bar">
+          <label>目标风格<select v-model="style"><option v-for="item in STYLES" :key="item" :value="item">{{ item }}</option></select></label>
+          <label><input v-model="scope" type="radio" value="本节"> 本节</label>
+          <label><input v-model="scope" type="radio" value="全文"> 全文</label>
+          <button type="button" :disabled="busy" @click="load">生成预览</button>
+        </div>
+        <p class="style-hint">只改表述，不改事实、数字和责任主体；锁定段落不处理。逐段核对后再采用。</p>
+        <label v-for="item in proposals" :key="item.paragraphId" class="proposal">
+          <input v-model="picked" type="checkbox" :value="item.paragraphId">
+          <span><b>原文</b> {{ item.original }}</span>
+          <span><b>建议</b> {{ item.proposed }}</span>
+        </label>
       </template>
       <template v-else>
         <label><input v-model="scope" type="radio" value="本节" @change="load"> 本节</label>
@@ -118,6 +139,10 @@ watch(open, value => { if (value) load() })
 
 <style scoped>
 .proposal { display:grid; gap:4px; margin:12px 0; }
+.style-bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.style-bar select { margin-left:6px; padding:4px 6px; }
+.style-bar button { padding:4px 12px; }
+.style-hint { color:#6b7280; font-size:12px; }
 label { margin-right:12px; }
 article { margin:12px 0; }
 </style>

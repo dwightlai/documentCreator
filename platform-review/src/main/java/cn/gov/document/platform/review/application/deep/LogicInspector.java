@@ -18,14 +18,17 @@ public class LogicInspector {
     private static final Pattern LEVEL_ONE = Pattern.compile("^([一二三四五六七八九十]{1,3})、");
     private static final Pattern LEVEL_TWO = Pattern.compile("^[（(]([一二三四五六七八九十]{1,3})[）)]");
     private static final Pattern LEVEL_THREE = Pattern.compile("^(\\d{1,2})[.．、](?!\\d)");
+    private static final Pattern BODY_END = Pattern.compile("^附件[：:]|^附\\s*件\\s*\\d{0,2}$");
 
     public List<Finding> inspect(List<DocumentParagraphEntity> paragraphs) {
         List<Finding> result = new ArrayList<>();
         Integer[] previous = new Integer[3];
+        boolean bodyEnded = false;
         for (DocumentParagraphEntity paragraph : paragraphs) {
             String text = paragraph.getPlainText() == null ? "" : paragraph.getPlainText();
             inspectDirections(paragraph, text, result);
-            inspectNumbering(paragraph, text, previous, result);
+            if (!bodyEnded && BODY_END.matcher(text.strip()).find()) bodyEnded = true;
+            if (!bodyEnded) inspectNumbering(paragraph, text, previous, result);
         }
         return result;
     }

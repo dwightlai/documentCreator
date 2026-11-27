@@ -18,6 +18,8 @@ public final class WritingOutlineDtos {
         }
     }
 
+    public record ImitateRequest(@Size(max = 200) String sampleTitle, @NotBlank @Size(max = 60000) String sampleText) {}
+
     public record NodeRequest(
             String parentNodeId,
             @NotNull @Min(1) Integer order,

@@ -82,7 +82,74 @@ public class DocumentAssistService {
         List<DocumentParagraphEntity> source =
                 select(documents.currentParagraphs(documents.documentOf(taskId)), request);
         if (source.isEmpty()) throw BusinessException.unprocessable("当前范围没有可处理的段落");
+        if ("风格".equals(request.operation())) return restyle(task, request.scope(), source, request.style());
         return propose(task, request.operation(), request.scope(), source, outlineHint(request.outlineNodeId()), null);
+    }
+
+    private static final Map<String, String> STYLES = Map.of(
+            "正式公文", "规范、庄重的公文语体，使用规范公文用语，去掉口语化表达",
+            "简洁精炼", "删去冗余修饰、套话和重复表述，句子短而完整",
+            "汇报口吻", "以向上级汇报的口吻陈述，先讲成效和数据，再讲问题和下一步打算",
+            "讲话口吻", "适合领导在会议上讲话，用“我们”“同志们”等称谓，语气有号召力，可适当使用排比",
+            "简报信息", "工作简报写法，开门见山，先结论后事实，语言客观简明");
+    private static final int STYLE_BATCH_CHARS = 5000;
+    private static final Pattern STYLE_ITEM = Pattern.compile("【段(\\d+)】\\s*([\\s\\S]*?)(?=\\n?【段\\d+】|\\z)");
+
+    private AssistPreviewResponse restyle(
+            WritingTaskEntity task, String scope, List<DocumentParagraphEntity> source, String style) {
+        if (!StringUtils.hasText(style) || !STYLES.containsKey(style)) throw BusinessException.unprocessable("请选择目标风格");
+        if (modelPort.getIfAvailable() == null) throw BusinessException.unprocessable("全文风格调整需要可用的模型");
+        List<DocumentParagraphEntity> editable = source.stream()
+                .filter(p -> !Boolean.TRUE.equals(p.getIsLocked()) && StringUtils.hasText(p.getPlainText()))
+                .toList();
+        List<AssistProposal> proposals = new ArrayList<>();
+        List<DocumentParagraphEntity> batch = new ArrayList<>();
+        int size = 0;
+        for (DocumentParagraphEntity paragraph : editable) {
+            int length = paragraph.getPlainText().length();
+            if (!batch.isEmpty() && size + length > STYLE_BATCH_CHARS) {
+                proposals.addAll(restyleBatch(task, batch, style));
+                batch = new ArrayList<>();
+                size = 0;
+            }
+            batch.add(paragraph);
+            size += length;
+        }
+        if (!batch.isEmpty()) proposals.addAll(restyleBatch(task, batch, style));
+        return new AssistPreviewResponse("风格", scope, proposals, false);
+    }
+
+    private List<AssistProposal> restyleBatch(WritingTaskEntity task, List<DocumentParagraphEntity> batch, String style) {
+        StringBuilder input = new StringBuilder("把下列段落逐段改写为“")
+                .append(style).append("”风格：").append(STYLES.get(style))
+                .append("。\n要求：只改表述，不改事实、数字、时间、责任主体和政策口径，不新增内容；标题和层次序号保持不变；")
+                .append("逐段输出，每段以原编号“【段N】”开头，段数与原文一致，不要解释。\n\n");
+        for (int i = 0; i < batch.size(); i++)
+            input.append("【段").append(i + 1).append("】").append(batch.get(i).getPlainText().strip()).append("\n");
+        var output = modelPort.getObject().generate(
+                "文本改写",
+                dataLevel(task.getSecurityLevel()),
+                task.getDocumentTypeCode(),
+                input.toString(),
+                Map.of("operation", "风格调整", "source", input.toString()),
+                "写作",
+                task.getId());
+        String generated = output.map(r -> r.output()).filter(StringUtils::hasText).orElse(null);
+        if (output.isEmpty()) throw BusinessException.unprocessable("“文本改写”场景尚未配置可用模型，请在模型治理中配置后再调整风格");
+        if (generated == null) throw BusinessException.unprocessable("模型未返回结果，请稍后重试");
+        List<AssistProposal> result = new ArrayList<>();
+        Matcher item = STYLE_ITEM.matcher(generated);
+        while (item.find()) {
+            int index = Integer.parseInt(item.group(1)) - 1;
+            if (index < 0 || index >= batch.size()) continue;
+            DocumentParagraphEntity paragraph = batch.get(index);
+            String original = paragraph.getPlainText().strip();
+            String proposed = clean(item.group(2));
+            if (!StringUtils.hasText(proposed) || proposed.equals(original)) continue;
+            if (result.stream().anyMatch(p -> p.paragraphId().equals(paragraph.getId()))) continue;
+            result.add(new AssistProposal(paragraph.getId(), paragraph.getParagraphOrder(), original, proposed));
+        }
+        return result;
     }
 
     public AssistPreviewResponse openPreview(String operation, OpenWritingRequest request) {

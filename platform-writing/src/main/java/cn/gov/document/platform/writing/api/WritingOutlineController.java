@@ -26,6 +26,12 @@ public class WritingOutlineController {
         return ApiResponse.success(service.generate(taskId));
     }
 
+    @PostMapping("/imitate")
+    ApiResponse<WritingOutlineDtos.Response> imitate(
+            @PathVariable String taskId, @Valid @RequestBody WritingOutlineDtos.ImitateRequest request) {
+        return ApiResponse.success(service.imitate(taskId, request.sampleTitle(), request.sampleText()));
+    }
+
     @GetMapping("/{version}")
     ApiResponse<WritingOutlineDtos.Response> get(@PathVariable String taskId, @PathVariable int version) {
         return ApiResponse.success(service.get(taskId, version));

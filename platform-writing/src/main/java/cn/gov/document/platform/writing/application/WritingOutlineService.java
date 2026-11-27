@@ -49,6 +49,18 @@ public class WritingOutlineService {
     @Transactional
     public Response generate(String taskId) {
         WritingTaskEntity task = taskService.require(taskId);
+        return persist(task, assistant.generateOutline(task, Math.toIntExact(materialService.countUsable(taskId))));
+    }
+
+    @Transactional
+    public Response imitate(String taskId, String sampleTitle, String sampleText) {
+        WritingTaskEntity task = taskService.require(taskId);
+        int total = task.getExpectedLengthMax() == null ? 2400 : task.getExpectedLengthMax();
+        return persist(task, ImitationOutline.parse(sampleTitle, sampleText, total));
+    }
+
+    private Response persist(WritingTaskEntity task, List<NodeDraft> drafts) {
+        String taskId = task.getId();
         int nextVersion = Math.toIntExact(outlineMapper.selectCount(
                         new LambdaQueryWrapper<WritingOutlineEntity>().eq(WritingOutlineEntity::getTaskId, taskId)))
                 + 1;
@@ -60,7 +72,6 @@ public class WritingOutlineService {
         outline.setStructureCheckResult("待检查");
         outlineMapper.insert(outline);
 
-        List<NodeDraft> drafts = assistant.generateOutline(task, Math.toIntExact(materialService.countUsable(taskId)));
         int order = 1;
         String[] parents = new String[OutlineStructure.MAX_LEVEL + 1];
         for (NodeDraft draft : drafts) {

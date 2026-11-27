@@ -139,7 +139,8 @@ public class RuleBasedWritingAssistant implements WritingAssistant {
             java.util.ArrayList<NodeDraft> drafts = new java.util.ArrayList<>();
             for (int index = 0; index < structure.size(); index++) {
                 int target = index == structure.size() - 1 ? total - base * index : base;
-                String purpose = "按已发布文种业务配置完成“" + structure.get(index) + "”要素";
+                String guide = SectionGuides.of(type, structure.get(index));
+                String purpose = guide != null ? guide : "按已发布文种业务配置完成“" + structure.get(index) + "”要素";
                 if (index == 0) purpose += "，可用材料数：" + materialCount;
                 drafts.add(new NodeDraft(structure.get(index), purpose, Math.max(target, 1), true));
             }

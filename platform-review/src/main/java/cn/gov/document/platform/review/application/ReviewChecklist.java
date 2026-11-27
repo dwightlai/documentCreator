@@ -24,6 +24,9 @@ final class ReviewChecklist {
             new Dimension("IMPRINT", "版记与抄送", "L3", Pattern.compile("版记|抄送|印发|IMPRINT|COPY_TO")),
             new Dimension("TONE", "结束语与行文语气", "L3", Pattern.compile("结束语|语气|请示性用语|指令性用语|行文方向")),
             new Dimension("ELEMENTS", "公文要素完整", "L3", Pattern.compile("占位符|要素|PLACEHOLDER")),
+            new Dimension("CONSISTENCY", "正文与附件、版记一致", "L5", Pattern.compile("一致性核验")),
+            new Dimension("DUPLICATE", "重复内容", "L6", Pattern.compile("重复内容检查")),
+            new Dimension("CLASSIFIED", "辅助定密", "L7", Pattern.compile("辅助定密")),
             new Dimension("FACT", "数字与日期一致性", "L5", Pattern.compile("确定性计算|合计|总数|百分比|增减|数值|日期")),
             new Dimension("EVIDENCE", "引用依据与时效", "L5", Pattern.compile("依据核验|引用|废止|失效|有效期|现行有效|来源")),
             new Dimension("POLICY", "政策表述", "L2", Pattern.compile("政策表述|提法|政策用语")),
@@ -54,6 +57,9 @@ final class ReviewChecklist {
     static String classify(ReviewIssueEntity issue) {
         String method = value(issue.getDetectionMethod());
         String category = value(issue.getIssueCategory());
+        for (String code : List.of("CONSISTENCY", "DUPLICATE", "CLASSIFIED"))
+            if (DIMENSIONS.stream().filter(d -> d.code().equals(code)).findFirst().orElseThrow().keywords()
+                    .matcher(value(issue.getRuleBasis())).find()) return code;
         if (method.contains("L7") || category.contains("内容安全") || category.contains("敏感")) return "SAFETY";
         if (method.contains("模型")) return "LOGIC";
         String basis = value(issue.getRuleBasis());

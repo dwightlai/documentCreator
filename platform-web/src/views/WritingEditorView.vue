@@ -11,6 +11,7 @@ import TypesetDialog from '@/components/TypesetDialog.vue'
 import DocumentAssistDialog from '@/components/DocumentAssistDialog.vue'
 import OutlineEditorDialog from '@/components/OutlineEditorDialog.vue'
 import DocumentDiffView from '@/components/DocumentDiffView.vue'
+import ImitateOutlineDialog from '@/components/ImitateOutlineDialog.vue'
 import { useDict } from '@/composables/useDict'
 import { toEditorDoc, type SelectionRewrite } from '@/editor/richText'
 const { options: authorityOptions } = useDict('material_authority', ['正式公文', '权威资料', '内部资料', '参考资料'])
@@ -479,6 +480,13 @@ async function addOaToSection(item:WritingMaterial) {
 }
 async function snapshotMaterials() { try { const result=await snapshotWritingMaterials(taskId.value); ElMessage.success(`材料快照 V${result.snapshotVersion} 已固化：允许 ${result.allowedCount}，拒绝 ${result.deniedCount}`) } catch(error){ElMessage.error(message(error))} }
 
+const imitateOpen = ref(false)
+async function imitatedOutline(created: unknown) {
+  outline.value = created as WritingOutline
+  selectedNodeId.value = outline.value.nodes[0]?.id ?? ''
+  task.value = await getWritingTask(taskId.value)
+  ElMessage.success('已按范文结构生成新提纲版本，请核对后确认')
+}
 async function createOutline() {
   try { outline.value=await generateOutline(taskId.value) as WritingOutline; selectedNodeId.value=outline.value.nodes[0]?.id??''; task.value=await getWritingTask(taskId.value); ElMessage.success('已按文种配置生成新提纲版本') }
   catch(error){ElMessage.error(message(error))}
@@ -679,8 +687,8 @@ const rewrite = ref<{ paragraph: DocumentParagraph; request: SelectionRewrite; o
 const rewriteOpen = ref(false)
 const typesetOpen = ref(false)
 const assistOpen = ref(false)
-const assistMode = ref<'summary' | 'polish' | 'expand' | 'format'>('summary')
-function openAssist(mode: 'summary' | 'polish' | 'expand' | 'format') { assistMode.value = mode; assistOpen.value = true }
+const assistMode = ref<'summary' | 'polish' | 'expand' | 'format' | 'style'>('summary')
+function openAssist(mode: 'summary' | 'polish' | 'expand' | 'format' | 'style') { assistMode.value = mode; assistOpen.value = true }
 function appliedAssist(value: WritingDocument) { document.value = value; ElMessage.success('已写入新版本') }
 let rewriteSeq = 0
 async function loadCandidates(operation:SelectionOperation, instruction?:string) {
@@ -832,7 +840,7 @@ onBeforeUnmount(endEditing)
     <section class="editor-workspace" v-loading="loading">
       <header class="editor-command" v-if="task">
         <div><RouterLink to="/writing">← 返回任务</RouterLink><span class="classification">{{ task.securityLevel }}</span><h2>{{ task.taskName }}</h2><p>{{ task.documentTypeCode }} · {{ task.writingTopic }}</p></div>
-        <div class="editor-status"><span>材料 <b>{{ allowedMaterials }}/{{ documentMaterials.length }}</b></span><span>提纲 <b>{{ outline?.confirmed ? '已确认' : outline ? '待确认' : '未生成' }}</b></span><span>正文 <b>V{{ document?.currentVersion ?? 0 }}</b></span><span v-if="disclosure" :title="disclosure.modelVersions.length ? '模型：' + disclosure.modelVersions.join('、') : '平台规则生成'">AI 参与 <b>{{ aiPercent }}%</b></span><label v-if="document" class="disclosure-toggle"><input v-model="includeDisclosure" type="checkbox"> 导出附 AI 说明</label><label v-if="document" class="disclosure-toggle" title="开启后段落修改作为修订提交，接受后才形成新版本"><input v-model="trackChanges" type="checkbox"> 修订模式</label><button v-if="document" type="button" @click="openVersions">版本记录</button><button v-if="document" type="button" @click="openSubmission">{{ task?.sourceSystem === 'OA' ? '提交 OA' : '提交检查' }}</button><button v-if="document" type="button" @click="startReview">一键发起审校</button><button v-if="document" type="button" @click="openAssist('summary')">提取摘要</button><button v-if="document" type="button" @click="openAssist('polish')">润色</button><button v-if="document" type="button" @click="openAssist('expand')">扩写</button><button v-if="document" type="button" title="整理标题、主送、层次序号和落款，确认后存成新版本" @click="openAssist('format')">格式整理</button><button v-if="document" type="button" title="按 GB/T 9704 输出模板排版生成定稿稿" @click="typesetOpen=true">套红排版</button><button v-if="document" type="button" @click="download('DOCX')">导出 DOCX</button><button v-if="document" type="button" @click="download('PDF')">PDF</button></div>
+        <div class="editor-status"><span>材料 <b>{{ allowedMaterials }}/{{ documentMaterials.length }}</b></span><span>提纲 <b>{{ outline?.confirmed ? '已确认' : outline ? '待确认' : '未生成' }}</b></span><span>正文 <b>V{{ document?.currentVersion ?? 0 }}</b></span><span v-if="disclosure" :title="disclosure.modelVersions.length ? '模型：' + disclosure.modelVersions.join('、') : '平台规则生成'">AI 参与 <b>{{ aiPercent }}%</b></span><label v-if="document" class="disclosure-toggle"><input v-model="includeDisclosure" type="checkbox"> 导出附 AI 说明</label><label v-if="document" class="disclosure-toggle" title="开启后段落修改作为修订提交，接受后才形成新版本"><input v-model="trackChanges" type="checkbox"> 修订模式</label><button v-if="document" type="button" @click="openVersions">版本记录</button><button v-if="document" type="button" @click="openSubmission">{{ task?.sourceSystem === 'OA' ? '提交 OA' : '提交检查' }}</button><button v-if="document" type="button" @click="startReview">一键发起审校</button><button v-if="document" type="button" @click="openAssist('summary')">提取摘要</button><button v-if="document" type="button" @click="openAssist('polish')">润色</button><button v-if="document" type="button" @click="openAssist('expand')">扩写</button><button v-if="document" type="button" title="把全文或本节统一调整为正式公文、汇报、讲话等风格" @click="openAssist('style')">调风格</button><button v-if="document" type="button" title="整理标题、主送、层次序号和落款，确认后存成新版本" @click="openAssist('format')">格式整理</button><button v-if="document" type="button" title="按 GB/T 9704 输出模板排版生成定稿稿" @click="typesetOpen=true">套红排版</button><button v-if="document" type="button" @click="download('DOCX')">导出 DOCX</button><button v-if="document" type="button" @click="download('PDF')">PDF</button></div>
       </header>
 
       <div class="editor-columns" v-if="task">
@@ -873,6 +881,7 @@ onBeforeUnmount(endEditing)
               <p v-else class="column-sub">确认后开放正文生成</p>
             </div>
             <button class="column-action" type="button" @click="createOutline">{{ outline ? '新版本' : '生成提纲' }}</button>
+            <button class="column-action" type="button" title="按范文的层次结构和写法生成提纲" @click="imitateOpen = true">仿写范文</button>
           </header>
           <template v-if="outline">
             <nav class="outline-tree" aria-label="提纲目录">
@@ -991,6 +1000,7 @@ onBeforeUnmount(endEditing)
       <DocumentDiffView v-if="versionCompare" :before="versionCompare.before" :after="versionCompare.after" :before-label="versionCompare.beforeLabel" :after-label="versionCompare.afterLabel" />
     </el-dialog>
     <TypesetDialog v-if="document && task" v-model="typesetOpen" :task-id="taskId" :document-type-code="task.documentTypeCode" :current-version="document.currentVersion" />
+    <ImitateOutlineDialog v-model="imitateOpen" :task-id="taskId" @created="imitatedOutline" />
     <DocumentAssistDialog v-if="document" v-model="assistOpen" :task-id="taskId" :mode="assistMode" :outline-node-id="selectedNodeId" :outline-confirmed="Boolean(outline?.confirmed)" @applied="appliedAssist" />
 
 

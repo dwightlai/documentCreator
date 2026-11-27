@@ -27,6 +27,7 @@ declare module 'vue' {
     ElRadio: typeof import('element-plus/es')['ElRadio']
     ElRadioGroup: typeof import('element-plus/es')['ElRadioGroup']
     ElSelect: typeof import('element-plus/es')['ElSelect']
+    ImitateOutlineDialog: typeof import('./src/components/ImitateOutlineDialog.vue')['default']
     OnlyOfficeEditor: typeof import('./src/components/OnlyOfficeEditor.vue')['default']
     OutlineEditorDialog: typeof import('./src/components/OutlineEditorDialog.vue')['default']
     ParagraphComments: typeof import('./src/components/ParagraphComments.vue')['default']
