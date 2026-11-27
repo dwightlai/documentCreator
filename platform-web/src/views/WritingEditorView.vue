@@ -10,6 +10,7 @@ import ParagraphSuggestions from '@/components/ParagraphSuggestions.vue'
 import TypesetDialog from '@/components/TypesetDialog.vue'
 import DocumentAssistDialog from '@/components/DocumentAssistDialog.vue'
 import OutlineEditorDialog from '@/components/OutlineEditorDialog.vue'
+import DocumentDiffView from '@/components/DocumentDiffView.vue'
 import { useDict } from '@/composables/useDict'
 import { toEditorDoc, type SelectionRewrite } from '@/editor/richText'
 const { options: authorityOptions } = useDict('material_authority', ['正式公文', '权威资料', '内部资料', '参考资料'])
@@ -33,6 +34,7 @@ import {
   type SubmissionCheck,
   getAiDisclosure,
   listDocumentVersions,
+  getDocumentVersion,
   protectDocumentVersion,
   restoreDocumentVersion,
   type DocumentVersion,
@@ -325,6 +327,17 @@ async function restoreVersion(version:DocumentVersion) {
     versions.value = await listDocumentVersions(taskId.value)
     ElMessage.success(`已从 V${version.versionNumber} 恢复为 V${document.value.currentVersion}`)
   } catch (error) { if (error !== 'cancel' && error !== 'close') ElMessage.error(message(error)) }
+}
+const versionCompareOpen = ref(false)
+const versionCompare = ref<{ before: string[]; after: string[]; beforeLabel: string; afterLabel: string }>()
+const documentLines = (value: WritingDocument) => [value.title, ...value.paragraphs.map(item => item.plainText)]
+async function compareVersion(version:DocumentVersion) {
+  if (!document.value) return
+  try {
+    const old = await getDocumentVersion(taskId.value, version.versionNumber)
+    versionCompare.value = { before: documentLines(old), after: documentLines(document.value), beforeLabel: `V${version.versionNumber}`, afterLabel: `当前 V${document.value.currentVersion}` }
+    versionCompareOpen.value = true
+  } catch (error) { ElMessage.error(message(error)) }
 }
 async function toggleProtection(version:DocumentVersion) {
   try {
@@ -967,11 +980,15 @@ onBeforeUnmount(endEditing)
           <span v-if="versionState(version)" class="version-state" :class="versionState(version)!.cls">{{ versionState(version)!.label }}</span>
           <span v-if="version.versionNumber === document?.currentVersion" class="version-state current">当前</span>
           <footer>
+            <button v-if="!version.contentPurged && version.versionNumber !== document?.currentVersion" type="button" @click="compareVersion(version)">对比当前</button>
             <button v-if="!version.contentPurged && version.versionNumber !== document?.currentVersion" type="button" @click="restoreVersion(version)">恢复</button>
             <button v-if="!version.contentPurged" type="button" @click="toggleProtection(version)">{{ version.protectedVersion ? '取消保护' : '保护' }}</button>
           </footer>
         </article>
       </div>
+    </el-dialog>
+    <el-dialog v-model="versionCompareOpen" title="版本对比" width="860px">
+      <DocumentDiffView v-if="versionCompare" :before="versionCompare.before" :after="versionCompare.after" :before-label="versionCompare.beforeLabel" :after-label="versionCompare.afterLabel" />
     </el-dialog>
     <TypesetDialog v-if="document && task" v-model="typesetOpen" :task-id="taskId" :document-type-code="task.documentTypeCode" :current-version="document.currentVersion" />
     <DocumentAssistDialog v-if="document" v-model="assistOpen" :task-id="taskId" :mode="assistMode" :outline-node-id="selectedNodeId" :outline-confirmed="Boolean(outline?.confirmed)" @applied="appliedAssist" />

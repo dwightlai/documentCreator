@@ -28,6 +28,40 @@ export function diffText(before: string, after: string): DiffPart[] {
   return merge(parts)
 }
 
+export type ParagraphDiff = { kind: 'same' | 'added' | 'removed' | 'changed'; parts: DiffPart[] }
+
+export function diffParagraphs(before: string[], after: string[]): ParagraphDiff[] {
+  const width = after.length + 1
+  const lcs = new Uint32Array((before.length + 1) * width)
+  for (let i = before.length - 1; i >= 0; i--)
+    for (let j = after.length - 1; j >= 0; j--)
+      lcs[i * width + j] = before[i] === after[j] ? lcs[(i + 1) * width + j + 1] + 1 : Math.max(lcs[(i + 1) * width + j], lcs[i * width + j + 1])
+  const rows: ParagraphDiff[] = []
+  let removed: string[] = []
+  let added: string[] = []
+  const flush = () => {
+    const paired = Math.min(removed.length, added.length)
+    for (let k = 0; k < paired; k++) rows.push({ kind: 'changed', parts: diffText(removed[k]!, added[k]!) })
+    for (const text of removed.slice(paired)) rows.push({ kind: 'removed', parts: [{ kind: 'removed', text }] })
+    for (const text of added.slice(paired)) rows.push({ kind: 'added', parts: [{ kind: 'added', text }] })
+    removed = []
+    added = []
+  }
+  let i = 0
+  let j = 0
+  while (i < before.length || j < after.length) {
+    if (i < before.length && j < after.length && before[i] === after[j]) {
+      flush()
+      rows.push({ kind: 'same', parts: [{ kind: 'same', text: before[i]! }] })
+      i++
+      j++
+    } else if (j >= after.length || (i < before.length && lcs[(i + 1) * width + j] >= lcs[i * width + j + 1])) removed.push(before[i++]!)
+    else added.push(after[j++]!)
+  }
+  flush()
+  return rows
+}
+
 function merge(parts: DiffPart[]): DiffPart[] {
   const merged: DiffPart[] = []
   for (const part of parts) {

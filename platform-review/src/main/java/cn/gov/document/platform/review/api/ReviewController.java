@@ -99,6 +99,15 @@ public class ReviewController {
                 .body(documents.download(taskId));
     }
 
+    @GetMapping(
+            value = "/{taskId}/annotated-document",
+            produces = "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    ResponseEntity<byte[]> annotatedDocument(@PathVariable String taskId) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=review-annotated.docx")
+                .body(documents.annotated(taskId));
+    }
+
     @DeleteMapping("/{taskId}")
     ApiResponse<Void> delete(@PathVariable String taskId) {
         service.delete(taskId);
@@ -183,6 +192,11 @@ public class ReviewController {
     @PostMapping("/{taskId}/re-review")
     ApiResponse<ReviewDtos.TaskResponse> reReview(@PathVariable String taskId) {
         return ApiResponse.success(service.reReview(taskId));
+    }
+
+    @GetMapping("/{taskId}/checklist")
+    ApiResponse<List<ReviewDtos.ChecklistItem>> checklist(@PathVariable String taskId) {
+        return ApiResponse.success(service.checklist(taskId));
     }
 
     @GetMapping("/{taskId}/statistics")

@@ -5,15 +5,24 @@ import cn.gov.document.platform.common.error.BusinessException;
 import cn.gov.document.platform.common.storage.ObjectStorage;
 import cn.gov.document.platform.document.api.DocumentDtos;
 import cn.gov.document.platform.document.application.DocumentService;
+import cn.gov.document.platform.review.domain.ReviewIssueEntity;
 import cn.gov.document.platform.review.domain.ReviewTaskEntity;
+import cn.gov.document.platform.review.persistence.ReviewIssueMapper;
 import cn.gov.document.platform.review.persistence.ReviewTaskMapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import org.apache.xmlbeans.XmlCursor;
+import org.apache.poi.xwpf.usermodel.XWPFComment;
+import org.apache.poi.xwpf.usermodel.XWPFComments;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTMarkupRange;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTP;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.apache.poi.xwpf.usermodel.XWPFRun;
 import org.apache.poi.xwpf.usermodel.XWPFTableRow;
@@ -56,8 +65,11 @@ public class ReviewDocumentService {
     private final ReviewTaskMapper tasks;
     private final DocumentService documents;
     private final ObjectStorage storage;
+    private final ReviewIssueMapper issues;
 
-    public ReviewDocumentService(ReviewTaskMapper tasks, DocumentService documents, ObjectStorage storage) {
+    public ReviewDocumentService(
+            ReviewTaskMapper tasks, DocumentService documents, ObjectStorage storage, ReviewIssueMapper issues) {
+        this.issues = issues;
         this.tasks = tasks;
         this.documents = documents;
         this.storage = storage;
@@ -136,6 +148,92 @@ public class ReviewDocumentService {
         ReviewTaskEntity task = require(taskId);
         if (!"upload".equals(task.getSourceSystem())) throw BusinessException.unprocessable("智能写作文稿请在正文工作区导出 DOCX");
         return storage.read(task.getEditedFileId() == null ? task.getDocumentFileId() : task.getEditedFileId());
+    }
+
+    public byte[] annotated(String taskId) {
+        ReviewTaskEntity task = require(taskId);
+        if (!"upload".equals(task.getSourceSystem())) throw BusinessException.unprocessable("仅上传的 DOCX 支持批注回写");
+        List<ReviewIssueEntity> open = issues.selectList(new LambdaQueryWrapper<ReviewIssueEntity>()
+                        .eq(ReviewIssueEntity::getReviewTaskId, taskId)
+                        .orderByAsc(ReviewIssueEntity::getIssueNumber))
+                .stream()
+                .filter(i -> !List.of("已采纳", "已忽略", "已修改").contains(i.getProcessingStatus()))
+                .toList();
+        byte[] source = download(taskId);
+        try (XWPFDocument word = new XWPFDocument(new ByteArrayInputStream(source));
+                ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            List<DocxBlock> blocks = blocks(word);
+            XWPFComments comments = word.getDocComments() == null ? word.createComments() : word.getDocComments();
+            long nextId = comments.getComments().stream()
+                    .map(c -> c.getCtComment().getId())
+                    .filter(Objects::nonNull)
+                    .mapToLong(BigInteger::longValue)
+                    .max()
+                    .orElse(-1) + 1;
+            for (ReviewIssueEntity issue : open) {
+                XWPFParagraph target = commentTarget(blocks, issue);
+                if (target == null) continue;
+                BigInteger id = BigInteger.valueOf(nextId++);
+                CTP ctp = target.getCTP();
+                CTMarkupRange start = ctp.addNewCommentRangeStart();
+                start.setId(id);
+                try (XmlCursor from = start.newCursor(); XmlCursor to = ctp.newCursor()) {
+                    boolean found = to.toFirstChild();
+                    if (found && "pPr".equals(to.getName().getLocalPart())) found = to.toNextSibling();
+                    if (found && !to.isAtSamePositionAs(from)) from.moveXml(to);
+                }
+                ctp.addNewCommentRangeEnd().setId(id);
+                target.createRun().getCTR().addNewCommentReference().setId(id);
+                XWPFComment comment = comments.createComment(id);
+                comment.setAuthor("智能审校");
+                comment.setInitials("AI");
+                comment.createParagraph().createRun().setText(commentText(issue));
+            }
+            word.write(output);
+            return output.toByteArray();
+        } catch (IOException e) {
+            throw BusinessException.unprocessable("DOCX 文件无法写入批注");
+        }
+    }
+
+    private static XWPFParagraph commentTarget(List<DocxBlock> blocks, ReviewIssueEntity issue) {
+        String original = issue.getOriginalText() == null ? "" : issue.getOriginalText();
+        boolean layout = "格式与版式".equals(issue.getIssueCategory())
+                || (issue.getDetectionMethod() != null && issue.getDetectionMethod().startsWith("格式解析-"));
+        DocxBlock found = null;
+        if (!layout && issue.getParagraphNumber() != null) {
+            found = blocks.stream()
+                    .filter(b -> !"head".equals(b.kind) && b.paragraphNumber == issue.getParagraphNumber())
+                    .filter(b -> original.isBlank() || b.text.contains(original))
+                    .findFirst()
+                    .orElse(null);
+        }
+        if (found == null && !original.isBlank())
+            found = blocks.stream().filter(b -> b.text.contains(original)).findFirst().orElse(null);
+        if (found == null)
+            found = blocks.stream()
+                    .filter(b -> "title".equals(b.kind))
+                    .findFirst()
+                    .orElse(blocks.stream().filter(b -> !b.paragraphs.isEmpty()).findFirst().orElse(null));
+        if (found == null) return null;
+        if (!found.paragraphs.isEmpty()) return found.paragraphs.get(0);
+        if (found.row == null || found.row.getTableCells().isEmpty()) return null;
+        var cell = found.row.getCell(0);
+        return cell.getParagraphs().isEmpty() ? cell.addParagraph() : cell.getParagraphs().get(0);
+    }
+
+    private static String commentText(ReviewIssueEntity issue) {
+        StringBuilder text = new StringBuilder()
+                .append(issue.getIssueNumber()).append("［").append(issue.getRiskLevel()).append("／")
+                .append(issue.getIssueCategory()).append("］");
+        if (issue.getIssueExplanation() != null) text.append(issue.getIssueExplanation());
+        if (issue.getOriginalText() != null && !issue.getOriginalText().isBlank())
+            text.append(" 原文：“").append(issue.getOriginalText()).append("”。");
+        if (issue.getSuggestedFix() != null && !issue.getSuggestedFix().isBlank())
+            text.append(" 建议：“").append(issue.getSuggestedFix()).append("”。");
+        if (issue.getRuleBasis() != null && !issue.getRuleBasis().isBlank())
+            text.append(" 依据：").append(issue.getRuleBasis()).append("。");
+        return text.append(" 结果由系统生成，请人工复核。").toString();
     }
 
     private Content uploadedContent(ReviewTaskEntity task) {

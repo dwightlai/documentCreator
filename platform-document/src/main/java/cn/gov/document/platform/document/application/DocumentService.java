@@ -1028,11 +1028,22 @@ public class DocumentService {
                     variables,
                     "写作",
                     task.getId());
-            if (result.isPresent()) return fromModel(result.get(), materials, input);
+            if (result.isPresent()) {
+                Generated generated = fromModel(result.get(), materials, input);
+                return position == null ? generated : generated.withOutput(stripHeading(generated.output(), node.getNodeTitle()));
+            }
         }
         String fallbackInstruction = instruction == null ? null : instruction.split("\n重新生成要求：", 2)[0];
         String output = generator.generate(task, node, fallbackInstruction);
-        return fallback("章节生成", output, materials, input);
+        return fallback("章节生成", position == null ? output : stripHeading(output, node.getNodeTitle()), materials, input);
+    }
+
+    static String stripHeading(String text, String title) {
+        if (text == null || title == null || title.isBlank()) return text;
+        String label = "(?:[一二三四五六七八九十]{1,3}、|[（(][一二三四五六七八九十]{1,3}[）)]|\\d{1,2}[.．、])?\\s*";
+        String stripped = text.stripLeading()
+                .replaceFirst("^" + label + java.util.regex.Pattern.quote(title.strip()) + "\\s*(?:[。：:；;，,]\\s*|\\n+|$)", "");
+        return stripped.isBlank() ? text : stripped;
     }
 
     private Generated transformText(

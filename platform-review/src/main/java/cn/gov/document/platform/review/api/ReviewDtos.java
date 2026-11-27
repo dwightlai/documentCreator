@@ -117,6 +117,15 @@ public final class ReviewDtos {
         }
     }
 
+    public record ChecklistItem(
+            String code,
+            String name,
+            String status,
+            int total,
+            int pending,
+            String highestRisk,
+            List<String> issueNumbers) {}
+
     public record Statistics(
             long total, Map<String, Long> byRisk, Map<String, Long> byCategory, Map<String, Long> byStatus) {}
 }

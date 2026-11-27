@@ -3,11 +3,12 @@ import { computed, nextTick, onMounted, ref, watch, type CSSProperties } from 'v
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { RouterLink, useRoute } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
+import DocumentDiffView from '@/components/DocumentDiffView.vue'
 import { listWritingTasks, type WritingTask } from '@/api/writing'
 import { listOutputTemplates, type OutputTemplate } from '@/api/templates'
 import {
-  batchProcessIssues, deleteReviewTask, downloadEditedReviewDocument, downloadReviewReport, generateReviewReport, getReviewContent, initiateReview, reUploadReviewDocument, saveReviewContent, uploadReviewDocument, type ReviewContent, type ReviewContentBlock,
-  detectReviewDocumentType, listReviewIssues, listReviewTasks, processIssue, reReview, type ReviewAction,
+  batchProcessIssues, deleteReviewTask, downloadAnnotatedReviewDocument, downloadEditedReviewDocument, downloadReviewReport, generateReviewReport, getReviewContent, initiateReview, reUploadReviewDocument, saveReviewContent, uploadReviewDocument, type ReviewContent, type ReviewContentBlock,
+  detectReviewDocumentType, getReviewChecklist, listReviewIssues, listReviewTasks, processIssue, reReview, type ReviewAction, type ReviewChecklistItem,
   type ReviewIssue, type ReviewTask,
 } from '@/api/review'
 
@@ -64,7 +65,29 @@ const hasLegacySource = computed(() => issues.value.some(issue => issue.detectio
 const levelTabs = computed(() => BUSINESS_CATEGORIES
   .map(level => ({ level, label: level, count: issues.value.filter(issue => issue.issueCategory === level).length }))
   .filter(tab => tab.count > 0))
-const visibleIssues = computed(() => activeLevel.value ? issues.value.filter(issue => issue.issueCategory === activeLevel.value) : issues.value)
+const checklist = ref<ReviewChecklistItem[]>([])
+const activeDimension = ref('')
+const checklistPassed = computed(() => checklist.value.filter(item => item.status === '通过' || item.status === '已处理').length)
+const checklistChecked = computed(() => checklist.value.filter(item => item.status !== '未检查').length)
+watch(issues, async () => {
+  const id = selectedId.value
+  if (!id) { checklist.value = []; return }
+  try {
+    const next = await getReviewChecklist(id)
+    if (selectedId.value === id) checklist.value = next
+  } catch { checklist.value = [] }
+})
+watch(selectedId, () => { activeDimension.value = '' })
+function toggleDimension(item: ReviewChecklistItem) {
+  if (!item.total) return
+  activeLevel.value = ''
+  activeDimension.value = activeDimension.value === item.code ? '' : item.code
+}
+const visibleIssues = computed(() => {
+  const dimension = checklist.value.find(item => item.code === activeDimension.value)
+  if (dimension) return issues.value.filter(issue => dimension.issueNumbers.includes(issue.issueNumber))
+  return activeLevel.value ? issues.value.filter(issue => issue.issueCategory === activeLevel.value) : issues.value
+})
 const activeIssue = computed(() => issues.value.find(item => item.issueNumber === activeIssueNumber.value))
 function locate(issue: ReviewIssue, blocks = content.value?.blocks) {
   if (!blocks || issue.issueCategory === '格式与版式' || issue.detectionMethod?.startsWith('格式解析-')) return null
@@ -145,6 +168,38 @@ async function saveEdit() {
     ElMessage.success('已保存为新版本。请重新审校，确认问题是否消失')
   } catch (reason) { ElMessage.error(reason instanceof Error ? reason.message : '原文保存失败') }
   finally { savingContent.value = false }
+}
+const compareOpen = ref(false)
+const compareTargetId = ref('')
+const compareResult = ref<{ before: string[]; after: string[]; beforeLabel: string; afterLabel: string }>()
+const compareCandidates = computed(() => tasks.value.filter(item => item.id !== selectedId.value))
+function taskLabel(task: ReviewTask) {
+  const name = task.sourceFileName || writingTasks.value.find(item => item.id === task.writingTaskId)?.taskName || '审校公文'
+  return `${name} · ${new Date(task.createdAt).toLocaleString('zh-CN', { hour12: false })}`
+}
+function openCompare() {
+  compareResult.value = undefined
+  compareTargetId.value = selectedGroup.value?.entries.find(item => item.id !== selectedId.value)?.id ?? compareCandidates.value.at(0)?.id ?? ''
+  compareOpen.value = true
+  if (compareTargetId.value) runCompare()
+}
+async function runCompare() {
+  const target = tasks.value.find(item => item.id === compareTargetId.value)
+  if (!target || !selected.value || !content.value) return
+  try {
+    const other = await getReviewContent(target.id)
+    compareResult.value = {
+      before: other.blocks.map(block => block.currentText),
+      after: content.value.blocks.map(block => block.currentText),
+      beforeLabel: taskLabel(target),
+      afterLabel: '当前稿件',
+    }
+  } catch (reason) { compareResult.value = undefined; ElMessage.error(reason instanceof Error ? reason.message : '对比稿件加载失败') }
+}
+async function downloadAnnotated() {
+  if (!selected.value) return
+  try { await downloadAnnotatedReviewDocument(selected.value.id, selected.value.sourceFileName || '审校文稿.docx') }
+  catch (reason) { ElMessage.error(reason instanceof Error ? reason.message : '下载失败') }
 }
 async function downloadEdited() {
   if (!selected.value) return
@@ -388,7 +443,9 @@ onMounted(load)
             <button v-if="selected.sourceSystem !== 'upload'" type="button" :disabled="content?.needsReview" @click="handleBatch('accept')">批量采纳</button>
             <button type="button" @click="handleBatch('ignore')">批量忽略低风险</button>
             <button type="button" @click="rerunReview">重新审校</button>
+            <button v-if="content && compareCandidates.length" type="button" title="与另一份审校稿件逐段比对" @click="openCompare">对比稿件</button>
             <button v-if="selected.sourceSystem === 'upload' && content?.needsReview" type="button" @click="downloadEdited">下载修改后的 DOCX</button>
+            <button v-if="selected.sourceSystem === 'upload' && pending" type="button" title="把待处理问题以 Word 批注写回原文件" @click="downloadAnnotated">下载带批注 DOCX</button>
             <button v-if="selected.sourceSystem === 'upload'" type="button" @click="replaceFileInput?.click()">更新文件并审校</button><input ref="replaceFileInput" class="review-hidden-file" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" @change="replaceUploadFile">
             <button type="button" :disabled="content?.needsReview" @click="exportReport('PDF')">导出 PDF 报告</button>
             <button type="button" :disabled="content?.needsReview" @click="exportReport('DOCX')">导出 DOCX 报告</button>
@@ -419,7 +476,17 @@ onMounted(load)
             <section class="review-issues-panel" aria-label="审校问题清单">
               <header class="review-panel-title"><div><h3>问题清单</h3><small>点击问题定位左侧原文</small></div><strong>{{ issues.length }} 项</strong></header>
           <div class="review-filter-help">按问题类型筛选。系统会结合内置检查、已发布的审校规则和标准词库给出结果；每条问题下方标明检查来源。<span v-if="hasLegacySource">旧审校记录未保存具体来源，重新审校后可查看。</span><RouterLink to="/rules">查看规则与词库</RouterLink></div>
-          <div class="level-tabs" role="tablist"><button type="button" role="tab" :class="{ active: !activeLevel }" :aria-selected="!activeLevel" @click="activeLevel = ''">全部问题 {{ issues.length }}</button><button v-for="tab in levelTabs" :key="tab.level" type="button" role="tab" :class="{ active: activeLevel === tab.level }" :aria-selected="activeLevel === tab.level" @click="activeLevel = tab.level">{{ tab.label }} {{ tab.count }}</button></div>
+          <details v-if="checklist.length" class="review-checklist" open>
+            <summary>核稿检查清单<small>已检查 {{ checklistChecked }} 项 · 通过或已处理 {{ checklistPassed }} 项</small></summary>
+            <div class="review-checklist-grid">
+              <button v-for="item in checklist" :key="item.code" type="button" :class="['check-item', `check-${item.status}`, { active: activeDimension === item.code }]" :disabled="!item.total" :title="item.status === '未检查' ? '当前审校方案未启用该维度' : item.total ? '点击筛选该维度的问题' : '未发现问题'" @click="toggleDimension(item)">
+                <i>{{ item.status === '通过' ? '✓' : item.status === '已处理' ? '✓' : item.status === '未检查' ? '–' : '!' }}</i>
+                <span>{{ item.name }}</span>
+                <b v-if="item.total">{{ item.pending ? `${item.pending}/${item.total}` : item.total }}</b>
+              </button>
+            </div>
+          </details>
+          <div class="level-tabs" role="tablist"><button type="button" role="tab" :class="{ active: !activeLevel && !activeDimension }" :aria-selected="!activeLevel && !activeDimension" @click="activeLevel = ''; activeDimension = ''">全部问题 {{ issues.length }}</button><button v-for="tab in levelTabs" :key="tab.level" type="button" role="tab" :class="{ active: activeLevel === tab.level }" :aria-selected="activeLevel === tab.level" @click="activeLevel = tab.level; activeDimension = ''">{{ tab.label }} {{ tab.count }}</button></div>
           <div v-if="!issues.length" class="review-clean"><span>✓</span><h3>未发现内置规则问题</h3><p>仍建议由业务人员完成事实与政策依据复核。</p></div>
           <article v-for="issue in visibleIssues" :key="issue.id" class="issue-card" :class="{ resolved: issue.processingStatus !== '待处理', 'issue-card-active': activeIssueNumber === issue.issueNumber }" @click="focusIssue(issue)">
             <label v-if="issue.processingStatus === '待处理'" class="issue-select" :aria-label="`选择问题 ${issue.issueNumber}`">
@@ -440,6 +507,10 @@ onMounted(load)
         <div v-else class="canvas-empty"><span>审</span><h2>选择文稿并发起审校</h2><p>审校结论按风险、层级和规则依据逐项呈现。</p></div>
       </div>
     </section>
+    <el-dialog v-model="compareOpen" title="对比稿件" width="860px">
+      <label class="compare-picker">对比对象<select v-model="compareTargetId" @change="runCompare"><option v-for="item in compareCandidates" :key="item.id" :value="item.id">{{ taskLabel(item) }}</option></select></label>
+      <DocumentDiffView v-if="compareResult" :before="compareResult.before" :after="compareResult.after" :before-label="compareResult.beforeLabel" :after-label="compareResult.afterLabel" />
+    </el-dialog>
   </AppShell>
 </template>
 
@@ -477,6 +548,10 @@ onMounted(load)
 .review-advice{margin:0 0 8px;padding:8px 10px;border-radius:5px;background:#f3f8ef;color:#2d5a1e;font-size:13px;line-height:1.6}.review-edit-area{box-sizing:border-box;width:100%;min-height:100px;padding:10px;border:1px solid #d5dce5;border-radius:5px;background:#fff;color:#29313b;line-height:1.7;resize:vertical}
 .review-table-edit{display:grid;gap:8px}.review-table-edit label{display:grid;gap:3px;color:#6b7280;font-size:12px}.review-table-edit input{box-sizing:border-box;width:100%;padding:8px;border:1px solid #d5dce5;border-radius:5px;background:#fff;color:#29313b}
 .review-edit-actions{display:flex;gap:8px;margin-top:7px}.review-edit-actions button{padding:6px 11px;border:1px solid #d0d6de;border-radius:5px;background:#fff;color:#505a66;cursor:pointer}.review-edit-actions button:first-child{border-color:var(--red);background:var(--red);color:#fff}
+.compare-picker{display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:13px;color:#4b5563}.compare-picker select{flex:1;padding:6px 8px;border:1px solid #d1d5db;border-radius:6px}
+.review-checklist{margin:0 12px 8px;padding:8px 10px;border:1px solid #e3ded3;border-radius:8px;background:#fbfaf7}.review-checklist summary{cursor:pointer;font-size:13px;font-weight:700;color:#2f3640}.review-checklist summary small{margin-left:8px;font-weight:400;color:#7a828d}
+.review-checklist-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px}.check-item{display:flex;align-items:center;gap:6px;min-width:0;padding:5px 8px;border:1px solid #e5e1d8;border-radius:6px;background:#fff;font-size:12px;color:#3c434d;text-align:left;cursor:pointer}.check-item:disabled{cursor:default}.check-item span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.check-item i{font-style:normal;font-weight:700;width:14px;text-align:center}.check-item b{font-size:11px;font-weight:600}
+.check-通过 i,.check-已处理 i{color:#2e7d4f}.check-已处理{color:#7a828d}.check-待处理{border-color:#efc4bd;background:#fff6f4}.check-待处理 i,.check-待处理 b{color:#b23a2b}.check-未检查{color:#9aa1aa;background:#f4f3ef}.check-item.active{border-color:#b23a2b;box-shadow:0 0 0 1px #b23a2b inset}
 .review-issues-panel .review-filter-help{padding:10px 14px}.review-issues-panel .level-tabs{margin:4px 12px 12px;overflow:auto;white-space:nowrap}.review-issues-panel .level-tabs button{padding:8px 9px;font-size:12px}
 .review-issues-panel .issue-card{display:block;min-height:0;margin:0 12px 10px;padding:14px 14px 14px 50px;border-radius:8px;cursor:pointer}.review-issues-panel .issue-card:has(.issue-select){padding-left:50px}
 .review-issues-panel .issue-card-active{border-color:#d13a34;box-shadow:0 0 0 1px #d13a34}.review-issues-panel .risk-flag{left:10px;top:14px;width:30px;height:30px;border-radius:5px;font-size:11px}

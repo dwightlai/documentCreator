@@ -585,6 +585,19 @@ public class ReviewService {
         return ReviewDtos.IssueResponse.from(issueMapper.selectById(issue.getId()));
     }
 
+    public List<ReviewDtos.ChecklistItem> checklist(String taskId) {
+        ReviewTaskEntity task = requireTask(taskId);
+        List<String> levels = null;
+        if (StringUtils.hasText(task.getReviewPlanId())) {
+            try {
+                levels = planService.runtime(task.getReviewPlanId()).levels();
+            } catch (BusinessException deletedPlan) {
+                levels = null;
+            }
+        }
+        return ReviewChecklist.build(findIssues(taskId, null, null, null), levels);
+    }
+
     public ReviewDtos.Statistics statistics(String taskId) {
         List<ReviewIssueEntity> values = findIssues(taskId, null, null, null);
         return new ReviewDtos.Statistics(

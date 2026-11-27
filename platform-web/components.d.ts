@@ -13,6 +13,7 @@ declare module 'vue' {
   export interface GlobalComponents {
     AppShell: typeof import('./src/components/AppShell.vue')['default']
     DocumentAssistDialog: typeof import('./src/components/DocumentAssistDialog.vue')['default']
+    DocumentDiffView: typeof import('./src/components/DocumentDiffView.vue')['default']
     ElCheckbox: typeof import('element-plus/es')['ElCheckbox']
     ElDatePicker: typeof import('element-plus/es')['ElDatePicker']
     ElDialog: typeof import('element-plus/es')['ElDialog']

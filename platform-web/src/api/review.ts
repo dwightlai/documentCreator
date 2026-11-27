@@ -73,6 +73,15 @@ export async function downloadEditedReviewDocument(taskId: string, filename: str
   anchor.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+export async function downloadAnnotatedReviewDocument(taskId: string, filename: string) {
+  const response = await http.get<Blob>(`/review-tasks/${taskId}/annotated-document`, { responseType: 'blob' })
+  const url = URL.createObjectURL(response.data)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename.replace(/\.docx$/i, '') + '-审校批注.docx'
+  anchor.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
 
 export type ReviewAction = 'accept' | 'ignore' | 'modify' | 'transfer'
 
@@ -130,6 +139,11 @@ export async function reUploadReviewDocument(reviewTaskId: string, file: File) {
   const form = new FormData()
   form.append('file', file)
   const response = await http.post<ApiEnvelope<ReviewTask>>(`/review-tasks/${reviewTaskId}/re-upload`, form)
+  return response.data.data
+}
+export interface ReviewChecklistItem { code: string; name: string; status: '通过' | '待处理' | '已处理' | '未检查'; total: number; pending: number; highestRisk?: string; issueNumbers: string[] }
+export async function getReviewChecklist(reviewTaskId: string) {
+  const response = await http.get<ApiEnvelope<ReviewChecklistItem[]>>(`/review-tasks/${reviewTaskId}/checklist`)
   return response.data.data
 }
 export async function listReviewIssues(reviewTaskId: string) {

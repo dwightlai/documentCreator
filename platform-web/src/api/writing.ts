@@ -221,6 +221,7 @@ export const acquireEditLease = (taskId:string,paragraphId:string) => data(http.
 export const releaseEditLease = (taskId:string,paragraphId:string) => data(http.delete<ApiEnvelope<null>>(`/writing-tasks/${taskId}/document/paragraphs/${paragraphId}/edit-lease`))
 export interface DocumentVersion { versionNumber:number;versionType:string;changeSource:string;changeDescription?:string;wordCount:number;createdAt:string;retained:boolean;protectedVersion:boolean;contentPurged:boolean }
 export const listDocumentVersions = (taskId:string) => data(http.get<ApiEnvelope<DocumentVersion[]>>(`/writing-tasks/${taskId}/document/versions`))
+export const getDocumentVersion = (taskId:string,versionNumber:number) => data(http.get<ApiEnvelope<WritingDocument>>(`/writing-tasks/${taskId}/document/versions/${versionNumber}`))
 export const restoreDocumentVersion = (taskId:string,versionNumber:number) => data(http.post<ApiEnvelope<WritingDocument>>(`/writing-tasks/${taskId}/document/versions/${versionNumber}/restore`))
 export const protectDocumentVersion = (taskId:string,versionNumber:number,protectedVersion:boolean) => data(http.put<ApiEnvelope<DocumentVersion>>(`/writing-tasks/${taskId}/document/versions/${versionNumber}/protection`,{protectedVersion}))
 export interface GateRule { code:string;name:string;passed:boolean;message:string }

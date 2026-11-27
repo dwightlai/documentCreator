@@ -27,13 +27,16 @@ public class ReviewReportService {
     private final ReviewReportMapper reportMapper;
     private final PdfExporter pdfExporter;
     private final DocxExporter docxExporter;
+    private final ReviewPlanService planService;
 
     public ReviewReportService(
             ReviewTaskMapper taskMapper,
             ReviewIssueMapper issueMapper,
             ReviewReportMapper reportMapper,
             PdfExporter pdfExporter,
-            DocxExporter docxExporter) {
+            DocxExporter docxExporter,
+            ReviewPlanService planService) {
+        this.planService = planService;
         this.taskMapper = taskMapper;
         this.issueMapper = issueMapper;
         this.reportMapper = reportMapper;
@@ -104,7 +107,21 @@ public class ReviewReportService {
         paragraphs.add(paragraph("处理结论：已采纳 " + report.getAdoptedCount() + "，已忽略 " + report.getIgnoredCount() + "，待处理 "
                 + report.getPendingCount() + "。报告状态：" + (Boolean.TRUE.equals(report.getIsFinal()) ? "最终版" : "过程版")
                 + "。"));
-        for (ReviewIssueEntity issue : issues(taskId))
+        List<ReviewIssueEntity> issues = issues(taskId);
+        List<String> levels = null;
+        if (task.getReviewPlanId() != null && !task.getReviewPlanId().isBlank()) {
+            try {
+                levels = planService.runtime(task.getReviewPlanId()).levels();
+            } catch (BusinessException deletedPlan) {
+                levels = null;
+            }
+        }
+        paragraphs.add(paragraph("核稿检查清单："
+                + ReviewChecklist.build(issues, levels).stream()
+                        .map(item -> item.name() + "（" + item.status() + (item.total() > 0 ? " " + item.total() + " 项" : "") + "）")
+                        .collect(java.util.stream.Collectors.joining("；"))
+                + "。"));
+        for (ReviewIssueEntity issue : issues)
             paragraphs.add(paragraph(issue.getIssueNumber() + "［" + issue.getRiskLevel() + "／"
                     + issue.getIssueCategory() + "］位置：第 " + issue.getPageNumber() + " 页第 " + issue.getParagraphNumber()
                     + " 段字符 " + issue.getCharPositionStart() + "—" + issue.getCharPositionEnd() + "；原文“"
